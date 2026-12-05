@@ -907,7 +907,11 @@ class EngineManager:
             cmd += ["--ctx", str(entry["context_length"])]
         cmd += self.extra_args + list(entry.get("args") or [])
         env = dict(os.environ)
-        env.update({k: str(v) for k, v in (entry.get("env") or {}).items()})
+        for k, v in (entry.get("env") or {}).items():
+            if v is None:
+                env.pop(k, None)     # null: this model's engine does not inherit the gateway's own value
+            else:
+                env[k] = str(v)
         log = None
         if self.log_dir:
             try:

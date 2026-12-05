@@ -510,6 +510,7 @@ class PerModelLauncher(unittest.TestCase):
 
         def popen(cmd, **kw):
             calls["start"] = (cmd, kw.get("cwd"))
+            calls["env"] = kw.get("env")
             raise Boom("no child in this test")
 
         def run(cmd, **kw):
@@ -536,6 +537,18 @@ class PerModelLauncher(unittest.TestCase):
         self.assertEqual(calls["start"][1], "/other/c")
         self.assertEqual(calls["stop"][0][1:3], ["/other/c/coli", "stop"])
         self.assertEqual(calls["stop"][1], "/other/c")
+
+    def test_a_null_in_env_drops_what_the_gateway_itself_was_started_with(self):
+        os.environ["GW_TEST_INHERITED"], os.environ["GW_TEST_KEPT"] = "12", "1"
+        try:
+            calls = self._run({"name": "q4", "path": "/models/q4",
+                               "env": {"GW_TEST_INHERITED": None, "GW_TEST_NEW": 3, "GW_TEST_ABSENT": None}})
+        finally:
+            del os.environ["GW_TEST_INHERITED"], os.environ["GW_TEST_KEPT"]
+        self.assertNotIn("GW_TEST_INHERITED", calls["env"])
+        self.assertNotIn("GW_TEST_ABSENT", calls["env"])
+        self.assertEqual(calls["env"]["GW_TEST_KEPT"], "1")
+        self.assertEqual(calls["env"]["GW_TEST_NEW"], "3")
 
     def test_an_entry_without_one_takes_the_gateways(self):
         calls = self._run({"name": "q36", "path": "/models/q36"})
