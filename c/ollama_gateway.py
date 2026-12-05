@@ -663,6 +663,7 @@ class ModelRegistry:
         return {"params": spec.get("params"), "args": list(spec.get("args") or []), "env": dict(spec.get("env") or {}),
                 "context_length": spec.get("ctx"), "kv_slots": spec.get("kv_slots"), "think": spec.get("think"),
                 "keep_alive": spec.get("keep_alive"),
+                "coli": spec.get("coli"),
                 "license": spec.get("license", "")}
 
     def refresh(self):
@@ -776,6 +777,7 @@ class EngineManager:
     def __init__(self, coli, engine_port, api_key=None, kv_slots=1, load_timeout=900.0,
                  engine_url=None, engine_model=None, log_dir=None, extra_args=(), keep_alive=-1.0):
         self.coli = coli
+        self.child_coli = None            # the launcher that started the loaded model (its entry's "coli", else coli)
         self.keep_alive = keep_alive      # seconds a model stays loaded after its last request; < 0 forever
         self.expires_at = None            # when the loaded model goes, None while busy or kept forever
         self.busy = 0                     # requests under way (a model never unloads under one)
@@ -892,7 +894,11 @@ class EngineManager:
         self.state = "loading"
         self.error = None
         started = time.time()
-        cmd = [sys.executable, self.coli, "serve", "--model", entry["path"], "--host", "127.0.0.1",
+        # "coli" in a model's entry: the launcher of another checkout for this model alone (an engine build the
+        # gateway's own tree does not have yet); it is the one asked to stop that model too
+        coli = os.path.abspath(os.path.expanduser(entry["coli"])) if entry.get("coli") else self.coli
+        self.child_coli = coli
+        cmd = [sys.executable, coli, "serve", "--model", entry["path"], "--host", "127.0.0.1",
                "--port", str(self.engine_port), "--model-id", entry["name"],
                "--kv-slots", str(entry.get("kv_slots") or self.kv_slots)]
         if self.api_key:
@@ -913,7 +919,7 @@ class EngineManager:
         try:
             self.child = subprocess.Popen(cmd, env=env, stdin=subprocess.DEVNULL,
                                           stdout=log or subprocess.DEVNULL, stderr=subprocess.STDOUT,
-                                          cwd=os.path.dirname(os.path.abspath(self.coli)))
+                                          cwd=os.path.dirname(os.path.abspath(coli)))
         except OSError as error:
             self.state = "failed"; self.error = str(error)
             raise GatewayError(500, f"cannot start coli serve: {error}")
@@ -948,9 +954,10 @@ class EngineManager:
         name = self.current
         print(f"[gateway] unloading {name}", file=sys.stderr, flush=True)
         try:
-            subprocess.run([sys.executable, self.coli, "stop", "--port", str(self.engine_port)],
+            coli = getattr(self, "child_coli", None) or self.coli
+            subprocess.run([sys.executable, coli, "stop", "--port", str(self.engine_port)],
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=60,
-                           cwd=os.path.dirname(os.path.abspath(self.coli)))
+                           cwd=os.path.dirname(os.path.abspath(coli)))
         except (OSError, subprocess.TimeoutExpired):
             pass
         try:

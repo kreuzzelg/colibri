@@ -497,6 +497,64 @@ class StopFile(unittest.TestCase):
         server.server_close()
 
 
+class PerModelLauncher(unittest.TestCase):
+    """"coli" in a model's gateway.json entry: that model alone is started, and stopped, by the launcher of
+    another checkout (an engine build the gateway's own tree does not have)."""
+
+    def _run(self, entry):
+        m = gw.EngineManager("/base/c/coli", 11999)
+        calls = {}
+
+        class Boom(OSError):
+            pass
+
+        def popen(cmd, **kw):
+            calls["start"] = (cmd, kw.get("cwd"))
+            raise Boom("no child in this test")
+
+        def run(cmd, **kw):
+            calls["stop"] = (cmd, kw.get("cwd"))
+
+        class Child:
+            def wait(self, timeout=None):
+                return 0
+
+        real_popen, real_run = gw.subprocess.Popen, gw.subprocess.run
+        gw.subprocess.Popen, gw.subprocess.run = popen, run
+        try:
+            with self.assertRaises(gw.GatewayError):
+                m._start_locked(entry)
+            m.child, m.current = Child(), entry["name"]
+            m._stop_locked()
+        finally:
+            gw.subprocess.Popen, gw.subprocess.run = real_popen, real_run
+        return calls
+
+    def test_an_entry_with_its_own_launcher(self):
+        calls = self._run({"name": "q4", "path": "/models/q4", "coli": "/other/c/coli"})
+        self.assertEqual(calls["start"][0][1], "/other/c/coli")
+        self.assertEqual(calls["start"][1], "/other/c")
+        self.assertEqual(calls["stop"][0][1:3], ["/other/c/coli", "stop"])
+        self.assertEqual(calls["stop"][1], "/other/c")
+
+    def test_an_entry_without_one_takes_the_gateways(self):
+        calls = self._run({"name": "q36", "path": "/models/q36"})
+        self.assertEqual(calls["start"][0][1], "/base/c/coli")
+        self.assertEqual(calls["start"][1], "/base/c")
+        self.assertEqual(calls["stop"][0][1], "/base/c/coli")
+
+    def test_the_launcher_after_a_swap_is_the_loaded_models(self):
+        m = gw.EngineManager("/base/c/coli", 11999)
+        self.assertIsNone(m.child_coli)
+        calls = self._run({"name": "q4", "path": "/models/q4", "coli": "/other/c/coli"})
+        calls = self._run({"name": "q36", "path": "/models/q36"})
+        self.assertEqual(calls["stop"][0][1], "/base/c/coli")
+
+    def test_the_entry_field_reaches_the_registry(self):
+        self.assertEqual(gw.ModelRegistry._spec_fields({"coli": "/other/c/coli"})["coli"], "/other/c/coli")
+        self.assertIsNone(gw.ModelRegistry._spec_fields({})["coli"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
