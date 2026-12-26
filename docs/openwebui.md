@@ -69,7 +69,10 @@ context the serve starts with (`--ctx`; unset, the serve takes what the RAM allo
 on a 94 GB box was 65536 tokens and 7 GB of state taken from Qwen3.8's host pool),
 `kv_slots` the conversations served at once (`--kv-slots`, the gateway's `--kv-slots` when
 unset), `keep_alive` how long the model stays loaded after its last request (`"20m"`; the gateway's `--keep-alive` when unset, `-1` = until another model is asked for), `args` extra `coli serve` arguments, `env` the environment of that engine (added
-to the gateway's own). `think` is the model's thinking when a request says nothing about it (Open WebUI sends no
+to the gateway's own; a `null` takes a variable away that the gateway itself was started with, a systemd unit's
+`OMP_PLACES` for a model that wants none: `"env": {"OMP_PLACES": null}`), `coli` the launcher of another checkout
+for this model alone (`"coli": "/src/colibri-dev/c/coli"`: a model whose engine the gateway's own tree does not
+have yet; that launcher starts the model and is the one asked to stop it). `think` is the model's thinking when a request says nothing about it (Open WebUI sends no
 `think` unless its reasoning toggle is used): `"low"`, `"medium"`, `"high"`, `true` or
 `false`; a request's own `think` wins. Without it Qwen3.8 follows its template and thinks
 at the highest effort on every question (one answer in a test ran to 5930 tokens);
